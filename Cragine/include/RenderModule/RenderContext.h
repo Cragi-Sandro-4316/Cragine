@@ -1,43 +1,24 @@
 #pragma once
-
-#include "RenderModule/Structs/DepthTexture.h"
 #include "Window.h"
-#include <webgpu/webgpu.hpp>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
 
 namespace crg::renderer {
 
-    struct RenderContext {
+    constexpr static uint32_t VULKAN_VERSION { VK_API_VERSION_1_4 };
 
+    struct RenderContext {
         RenderContext(Window* window);
 
-        wgpu::Instance instance;
-
-        wgpu::Surface surface;
-        wgpu::SurfaceCapabilities capabilities;
-        wgpu::TextureFormat surfaceFormat;
-
-        DepthTexture depthTexture;
-        wgpu::DepthStencilState depthStencilState;
-        wgpu::RenderPassDepthStencilAttachment depthStencilAttachment;
-
-        wgpu::Device device;
-        wgpu::Adapter adapter;
-        wgpu::Queue queue;
-        wgpu::SurfaceConfiguration config;
-        Window* window;
+        VkInstance vulkanInstance;
 
     private:
-        bool initInstance();
+        bool initializeVulkan();
+        bool createVulkanInstance();
 
-        bool initSurface();
-
-        void getAdapter();
-
-        void initDevice();
-
-        void initDepthBuffer();
-
-        wgpu::Limits getRequiredLimits();
     };
+
+
+
 
 }

@@ -1,158 +1,120 @@
-#include "Window.h"
-#define WEBGPU_CPP_IMPLEMENTATION
-#include <webgpu.h>
-#include <webgpu/webgpu.hpp>
-#include <wgpu.h>
-
 #include "RenderContext.h"
-#include "glfw3webgpu.h"
+#include "GLFW/glfw3.h"
 #include "utils/Logger.h"
+#include <vulkan/vk_platform.h>
+#define VOLK_IMPLEMENTATION
+#include <volk.h>
+#include <vulkan/vulkan_core.h>
 
 namespace crg::renderer {
 
-    RenderContext::RenderContext(Window* window)
-    : window(window) {
-        if (!initInstance()) return;
+    RenderContext::RenderContext(Window* window) {
 
-        if (!initSurface()) return;
+        if (!initializeVulkan()) {
 
-        getAdapter();
-
-        initDevice();
-        queue = device.getQueue();
-
-        surface.getCapabilities(adapter, &capabilities);
-
-        surfaceFormat = capabilities.formats[0];
-
-        config = wgpu::SurfaceConfiguration{};
-        config.format = capabilities.formats[0];
-        config.nextInChain = nullptr;
-        config.width = window->getWidth();
-        config.height = window->getHeight();
-
-        config.viewFormatCount = 0;
-        config.viewFormats = nullptr;
-
-        config.usage = WGPUTextureUsage_RenderAttachment;
-        config.device = device;
-        config.presentMode = WGPUPresentMode_Fifo;
-        config.alphaMode = WGPUCompositeAlphaMode_Auto;
-
-        surface.configure(config);
-
-        LOG_CORE_INFO("Created gpu handler");
-
-        depthTexture.initialize(device, config);
-
-        depthStencilState.nextInChain = nullptr;
-        depthStencilState.format = WGPUTextureFormat_Depth24Plus;
-        depthStencilState.depthWriteEnabled = wgpu::OptionalBool::True;
-        depthStencilState.depthCompare = WGPUCompareFunction_Less;
-        depthStencilState.stencilFront = {};
-        depthStencilState.stencilBack = {};
-        depthStencilState.stencilReadMask = 0xFFFFFFFF;
-        depthStencilState.stencilWriteMask = 0xFFFFFFFF;
-
-        depthStencilAttachment.view = depthTexture.getView();
-        depthStencilAttachment.depthClearValue = 1.0f;
-        depthStencilAttachment.depthLoadOp = WGPULoadOp_Clear;
-        depthStencilAttachment.depthStoreOp = WGPUStoreOp_Store;
-        depthStencilAttachment.stencilClearValue = 0;
-        depthStencilAttachment.stencilLoadOp = WGPULoadOp_Clear;
-        depthStencilAttachment.stencilStoreOp = WGPUStoreOp_Store;
+        }
     }
 
 
-    bool RenderContext::initInstance() {
-        wgpu::InstanceDescriptor desc{};
-        desc.nextInChain = nullptr;
 
-        instance = wgpu::createInstance(desc);
+    VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
+        VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
+        VkDebugUtilsMessageTypeFlagsEXT messageType,
+        const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
+        void* pUserData
+    ) {
+        if (messageSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
+            LOG_CORE_ERROR("Validation layer: {}", pCallbackData->pMessage);
+        }
 
-        if (!instance) {
-            LOG_CORE_ERROR("Could not initialize wgpu");
+        return VK_FALSE;
+    }
+
+
+    bool RenderContext::createVulkanInstance() {
+        if (volkInitialize() != VK_SUCCESS) {
+            LOG_CORE_INFO("Error initializing volk");
             return false;
         }
+
+        VkApplicationInfo appInfo {
+            .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+            .pApplicationName = "Pipa Engine",
+            .apiVersion = VULKAN_VERSION
+        };
+
+        uint32_t instExtCount = 0;
+        const char* const* extensions = glfwGetRequiredInstanceExtensions(&instExtCount);
+
+        std::vector<const char*> requestedExtensions {
+            VK_EXT_DEBUG_UTILS_EXTENSION_NAME
+        };
+
+        for (uint32_t i = 0; i < instExtCount; i++) {
+            requestedExtensions.push_back(extensions[i]);
+        }
+
+        std::vector<const char*> requestedLayers {
+            "VK_LAYER_KHRONOS_validation"
+        };
+
+        VkDebugUtilsMessengerCreateInfoEXT debugInfo {
+            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+            .messageSeverity =
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+            .messageType =
+                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
+            .pfnUserCallback = debugCallback
+        };
+
+        VkInstanceCreateInfo instCreateInfo {
+            .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+            .pNext = &debugInfo,
+            .pApplicationInfo = &appInfo,
+            .enabledLayerCount = static_cast<uint32_t>(requestedLayers.size()),
+            .ppEnabledLayerNames = requestedLayers.data(),
+            .enabledExtensionCount = static_cast<uint32_t>(requestedExtensions.size()),
+            .ppEnabledExtensionNames = requestedExtensions.data()
+        };
+
+        if (vkCreateInstance(&instCreateInfo, nullptr, &vulkanInstance) != VK_SUCCESS) {
+            return false;
+        }
+
+        volkLoadInstance(vulkanInstance);
         return true;
     }
 
-    bool RenderContext::initSurface() {
-        surface = glfwCreateWindowWGPUSurface(instance, window->getGlfwWindow());
 
-       if (!surface) {
-           LOG_CORE_ERROR("Could not initialize Surface");
-           return false;
-       }
-       return true;
-    }
-
-    void RenderContext::getAdapter() {
-        wgpu::RequestAdapterOptions adaptOpt{};
-        adaptOpt.nextInChain = nullptr;
-        adaptOpt.compatibleSurface = surface;
-
-        adapter = instance.requestAdapter(adaptOpt);
-    }
-
-    wgpu::Limits RenderContext::getRequiredLimits() {
-        wgpu::Limits supportedLimits;
-        adapter.getLimits(&supportedLimits);
-
-        return supportedLimits;
-    }
-
-    void RenderContext::initDevice() {
-        auto limits = getRequiredLimits();
-
-        wgpu::SupportedFeatures supportedFeatures;
-        adapter.getFeatures(&supportedFeatures);
-
-        // TODO: Cleanup feature requesting
-        LOG_CORE_INFO("vertex writable storage: {}", (int)WGPUNativeFeature_VertexWritableStorage);
-
-        LOG_CORE_INFO("Supported features: ");
-        for (size_t i = 0;  i < supportedFeatures.featureCount; i++) {
-            LOG_CORE_INFO("{}", (int)supportedFeatures.features[i]);
+    bool RenderContext::initializeVulkan() {
+        if (!createVulkanInstance()) {
+            LOG_CORE_ERROR("Couldn't create a Vulkan instance");
+            return false;
         }
 
-        wgpu::DeviceDescriptor deviceDescriptor{};
+        LOG_CORE_INFO("True");
 
-        deviceDescriptor.label = WGPUStringView("Device");
-        deviceDescriptor.nextInChain = nullptr;
-        deviceDescriptor.requiredFeatureCount = supportedFeatures.featureCount;
-        deviceDescriptor.requiredFeatures = supportedFeatures.features;
-        deviceDescriptor.requiredLimits = &limits;
-        deviceDescriptor.defaultQueue.label = WGPUStringView("Default queue");
-        deviceDescriptor.defaultQueue.nextInChain = nullptr;
-
-
-        auto lostCallback = [](WGPUDeviceImpl* const *, WGPUDeviceLostReason reason, WGPUStringView message, void*, void*) {
-            LOG_CORE_ERROR("Device lost: reason {}", (char*)reason);
-            if (message.data) {
-                LOG_CORE_ERROR("{}", message.data);
-            }
-        };
-
-        wgpu::DeviceLostCallbackInfo callbackInfo{};
-        callbackInfo.nextInChain = nullptr;
-        callbackInfo.mode = WGPUCallbackMode_WaitAnyOnly;
-        callbackInfo.callback = lostCallback;
-
-        deviceDescriptor.deviceLostCallbackInfo = callbackInfo;
-
-        auto errorCallback = [](WGPUDeviceImpl *const *, WGPUErrorType err, WGPUStringView msg, void *, void *){
-            LOG_CORE_ERROR("Device lost: reason {}", (int)err);
-            if (msg.data) {
-                LOG_CORE_ERROR("{}", msg.data);
-            }
-        };
-        wgpu::UncapturedErrorCallbackInfo errorCallbackInfo{};
-        errorCallbackInfo.nextInChain = nullptr;
-        errorCallbackInfo.callback = errorCallback;
-
-
-        device = adapter.requestDevice(deviceDescriptor);
+//         if (!createSurface()) {
+//             LOG_CORE_ERROR("Counldn't create window surface");
+//             return false;
+//         }
+//
+//         if (physicalDevice = findPhysicalDevice; !physicalDevice) {
+//             LOG_CORE_ERROR("Unable to find an appropriate physical device");
+//             return false;
+//         }
+//
+//         if (!findGraphicsQueue()) {
+//             LOG_CORE_ERROR("Unable to find a compatible graphics queue");
+//             return false;
+//         }
+        return true;
     }
+
+
+
 
 }

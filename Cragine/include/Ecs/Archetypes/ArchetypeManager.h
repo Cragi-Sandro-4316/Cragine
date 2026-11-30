@@ -10,7 +10,6 @@
 
 namespace crg::ecs {
 
-
     class ComponentManager;
     class QueryManager;
     class Entity;

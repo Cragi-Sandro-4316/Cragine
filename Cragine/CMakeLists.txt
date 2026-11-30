@@ -1,5 +1,7 @@
 project(Cragine)
 
+find_package(Vulkan REQUIRED COMPONENTS volk shaderc_combined)
+
 # Source files
 file(GLOB_RECURSE ENGINE_SRC CMAKE_CONFIGURE_DEPENDS
     include/*.cpp
@@ -32,22 +34,20 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/image_loader
 )
 
-add_subdirectory(deps/wgpu)
-add_subdirectory(deps/wgpuGlfw)
 add_subdirectory(deps/glm)
 add_subdirectory(deps/glfw)
 
 TARGET_COMPILE_DEFINITIONS(
-    glfw3webgpu
-    PUBLIC GLFW_EXPOSE_NATIVE_WAYLAND
+    Cragine
+    PUBLIC
+    GLFW_EXPOSE_NATIVE_WAYLAND
     GLFW_INCLUDE_NONE
 )
 
 # Link glfw to your Engine library
 target_link_libraries(
     Cragine PUBLIC
+    Vulkan::Vulkan
     glfw
-    webgpu
-    glfw3webgpu
     glm::glm
 )

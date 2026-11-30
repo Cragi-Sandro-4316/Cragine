@@ -1,10 +1,6 @@
 #include "App.h"
 #include "Ecs/Ecs.h"
 #include "Ecs/Schedule.h"
-#include "Ecs/SystemParams/EventParam.h"
-#include "Ecs/SystemParams/ResParam.h"
-#include "InputModule/InputManager.h"
-#include "InputModule/KeyCode.h"
 #include "utils/Logger.h"
 
 #include <GLFW/glfw3.h>
@@ -40,7 +36,7 @@ namespace crg {
             m_world.getEventManager()->swapBuffers();
             m_world.getEventManager()->clearAll();
 
-            i++;
+            // i++;
             if (i == 2) {
                 break;
             }
