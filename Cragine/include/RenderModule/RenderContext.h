@@ -1,7 +1,9 @@
 #pragma once
 #include "Window.h"
-#define VK_NO_PROTOTYPES
+#include <cstdint>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
+
 
 namespace crg::renderer {
 
@@ -10,12 +12,27 @@ namespace crg::renderer {
     struct RenderContext {
         RenderContext(Window* window);
 
-        VkInstance vulkanInstance;
+        ~RenderContext();
+
+        VkInstance instance = nullptr;
+        VkPhysicalDevice physicalDevice = nullptr;
+        VkDevice device = nullptr;
+        VkSurfaceKHR surface = nullptr;
+        // VmaAllocator vmaAllocator = nullptr;
+
+        uint32_t gfxQueueFamIdx = UINT32_MAX;
+        VkQueue gfxQueue = nullptr;
 
     private:
-        bool initializeVulkan();
+        bool initializeVulkan(Window* window);
         bool createVulkanInstance();
+        bool createSurface(Window* window);
 
+        VkPhysicalDevice findPhysicalDevice();
+
+        bool findGraphicsQueue();
+        bool createDevice();
+        bool initializeVMA();
     };
 
 
