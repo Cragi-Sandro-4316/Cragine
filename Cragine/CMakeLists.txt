@@ -1,6 +1,7 @@
 project(Cragine)
 
 find_package(Vulkan REQUIRED COMPONENTS volk shaderc_combined)
+find_package(VulkanMemoryAllocator REQUIRED)
 
 # Source files
 file(GLOB_RECURSE ENGINE_SRC CMAKE_CONFIGURE_DEPENDS
@@ -42,7 +43,6 @@ TARGET_COMPILE_DEFINITIONS(
     PUBLIC
     GLFW_EXPOSE_NATIVE_WAYLAND
     GLFW_INCLUDE_VULKAN
-    VOLK_IMPLEMENTATION
     VK_NO_PROTOTYPES
 )
 
@@ -50,6 +50,10 @@ TARGET_COMPILE_DEFINITIONS(
 target_link_libraries(
     Cragine PUBLIC
     Vulkan::Vulkan
+    Vulkan::shaderc_combined
+    SPIRV-Tools-opt
+    SPIRV-Tools
+    glslang
     glfw
     glm::glm
 )
