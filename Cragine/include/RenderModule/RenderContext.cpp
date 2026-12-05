@@ -15,6 +15,7 @@
 
 namespace crg::renderer {
 
+
     VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
         VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
         VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -29,9 +30,8 @@ namespace crg::renderer {
     }
 
     RenderContext::RenderContext(Window* window) {
-
         if (!initializeVulkan(window)) {
-
+            LOG_CORE_ERROR("Failed to initialize vulkan");
         }
     }
 
@@ -80,6 +80,16 @@ namespace crg::renderer {
 
         if (pipeline = createGraphicsPipeline(); !pipeline) {
             LOG_CORE_ERROR("Unable to initialize graphics pipeline");
+            return false;
+        }
+
+        if (!createSyncResources()) {
+            LOG_CORE_ERROR("Couldn't create sync related resources");
+            return false;
+        }
+
+        if (!createCommandBuffers()) {
+            LOG_CORE_ERROR("Couldn't create command buffer objects");
             return false;
         }
 
@@ -149,7 +159,6 @@ namespace crg::renderer {
         }
         return true;
     }
-
 
     VkPhysicalDevice RenderContext::findPhysicalDevice() {
         uint32_t deviceCount = 0;
@@ -307,7 +316,6 @@ namespace crg::renderer {
         return true;
     }
 
-
     bool RenderContext::initializeVMA() {
 
         VmaVulkanFunctions vmaFuncInfo{};
@@ -444,7 +452,6 @@ namespace crg::renderer {
 
         return true;
     }
-
 
     void RenderContext::destroySwapchain() {
 
@@ -659,11 +666,103 @@ namespace crg::renderer {
         return newPipeline;
     }
 
+    bool RenderContext::createSyncResources() {
+
+        VkSemaphoreTypeCreateInfo semaphoreTypeInfo {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+            .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+            .initialValue = MAX_FRAMES_IN_FLIGHT
+        };
+
+        VkSemaphoreCreateInfo semaphoreInfo {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+            .pNext = &semaphoreTypeInfo
+        };
+
+        if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &timelineSemaphore) != VK_SUCCESS) {
+            LOG_CORE_ERROR("Unable to create timeline semaphore");
+            return false;
+        }
+
+        for (FrameResources& res : frameResources) {
+            VkSemaphoreCreateInfo semaphoreInfo {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+            };
+            if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &res.imageAcquiredSemaphore) != VK_SUCCESS) {
+                LOG_CORE_ERROR("Error creating the per-frame image-aquire semaphore");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool RenderContext::createCommandBuffers() {
+
+        for (FrameResources& res : frameResources) {
+            VkCommandPoolCreateInfo poolInfo {
+                .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                .queueFamilyIndex = gfxQueueFamIdx
+            };
+
+            if (vkCreateCommandPool(device, &poolInfo, nullptr, &res.commandPool) != VK_SUCCESS) {
+                LOG_CORE_ERROR("Unable to create command buffer pool");
+                return false;
+            }
+
+             VkCommandBufferAllocateInfo cmdAllocInfo {
+                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                .commandPool = res.commandPool,
+                .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                .commandBufferCount = 1
+            };
+
+             if (vkAllocateCommandBuffers(device, &cmdAllocInfo, &res.commandBuffer) != VK_SUCCESS) {
+                 LOG_CORE_ERROR("Unable to allocate command buffer");
+                 return false;
+             }
+
+        }
+
+        return true;
+    }
+
     RenderContext::~RenderContext() {
 
         vkDeviceWaitIdle(device);
 
         // ...
+
+        if (timelineSemaphore) {
+            vkDestroySemaphore(device, timelineSemaphore, nullptr);
+        }
+
+        for (auto& res : frameResources) {
+            vkDestroySemaphore(device, res.imageAcquiredSemaphore, nullptr);
+            vkDestroyCommandPool(device, res.commandPool, nullptr);
+        }
+
+
+
+
+        if (pipelineLayout) {
+            vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+        }
+
+        if (pipeline) {
+            vkDestroyPipeline(device, pipeline, nullptr);
+        }
+
+        if (vertShader) {
+            vkDestroyShaderModule(device, vertShader, nullptr);
+        }
+
+        if (fragShader) {
+            vkDestroyShaderModule(device, fragShader, nullptr);
+        }
+
+
+
 
         destroySwapchain();
 
